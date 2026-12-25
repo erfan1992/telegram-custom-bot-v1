@@ -1,0 +1,45 @@
+name: Telegram Bot
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telegram-bot
+  cancel-in-progress: true
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore database
+        run: |
+          if [ -f bot.db ]; then echo "Database found"; else echo "Fresh database"; fi
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run bot for this schedule window
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          OWNER_ID: ${{ secrets.OWNER_ID }}
+          REQUIRED_CHANNELS: ${{ vars.REQUIRED_CHANNELS }}
+        run: |
+          timeout 260s python bot.py || code=$?
+          if [ "${code:-0}" -ne 124 ] && [ "${code:-0}" -ne 0 ]; then exit "$code"; fi
+      - name: Save database
+        if: always()
+        run: |
+          if [ -f bot.db ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add bot.db
+            git diff --cached --quiet || git commit -m "Update bot database"
+            git push
+          fi
